@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ollama AI Auto-Router</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1040px; margin: 0 auto; display: grid; gap: 20px; }
+    header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.4); }
+    .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--accent); }
+    textarea {
+      width: 100%;
+      min-height: 100px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font: inherit;
+      resize: vertical;
+    }
+    .actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .score-bar { margin: 8px 0; }
+    .score-label { display: flex; justify-content: space-between; font-size: 0.85rem; }
+    .bar-bg { height: 8px; background: var(--bg); border-radius: 999px; overflow: hidden; margin-top: 4px; }
+    .bar-fill { height: 100%; background: var(--accent); transition: width 0.25s ease; }
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 280px;
+      overflow-y: auto;
+      font-size: 0.9rem;
+    }
+    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Ollama AI Auto-Router</h1>
+        <div style="color: var(--muted); font-size: 0.9rem;">OpenAI-compatible endpoint: <code>/v1/chat/completions</code> (model: <code>auto</code>)</div>
+      </div>
+      <div id="healthBadge" class="badge">Checking Ollama...</div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Test Prompt &amp; Live Response</h2>
+        <textarea id="promptInput" placeholder="Try: 'Hi, how are you?' or 'Write a Python async FastAPI endpoint' or 'Prove sqrt(2) is irrational'"></textarea>
+        <div class="actions" style="align-items: center;">
+          <button id="routeOnlyBtn" class="secondary">Dry-Run Route</button>
+          <button id="sendBtn">Send to Routed Model</button>
+          <label class="badge" style="cursor:pointer;">
+            <input id="imageInput" type="file" accept="image/*" style="display:none;" />
+            <span id="imageLabel">Attach Image</span>
+          </label>
+          <button id="clearImageBtn" class="secondary" style="display:none; padding:4px 10px; font-size:0.8rem;">Remove</button>
+          <label style="font-size:0.85rem; color:var(--muted); display:flex; align-items:center; gap:6px;">
+            <input type="checkbox" id="streamToggle" checked /> Stream
+          </label>
+          <input id="sessionInput" type="text" placeholder="Session ID (optional)" style="background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:0.85rem; flex:1; min-width:140px;" />
+        </div>
+        <div id="metaTags" class="meta" style="margin-top: 12px;"></div>
+        <pre id="responseBox">Response will appear here...</pre>
+      </div>
+
+      <div class="card">
+        <h2>Route Similarity Scores</h2>
+        <div id="scoresContainer" style="color: var(--muted); font-size: 0.9rem;">
+          Run a prompt to inspect cosine similarity across configured Ollama tiers.
+        </div>
+        <h2 style="margin-top: 20px;">Configured Routes</h2>
+        <div id="routesList" style="font-size: 0.85rem; color: var(--muted);">Loading...</div>
+        <h2 style="margin-top: 20px;">Available Ollama Models</h2>
+        <div id="modelsList" style="font-size: 0.9rem; color: var(--muted);">Loading...</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h2>Recent Routing Logs</h2>
+        <div style="display:flex; gap:6px;">
+          <button id="clearCacheBtn" class="secondary" style="padding:4px 10px; font-size:0.8rem;">Clear Cache</button>
+          <button id="refreshStatsBtn" class="secondary" style="padding:4px 10px; font-size:0.8rem;">Refresh</button>
+        </div>
+      </div>
+      <div id="summaryLine" style="color: var(--muted); font-size: 0.85rem; margin-bottom: 10px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Prompt</th>
+              <th>Route</th>
+              <th>Model</th>
+              <th>Reason</th>
+              <th>Route ms</th>
+              <th>Total ms</th>
+              <th>Cache</th>
+            </tr>
+          </thead>
+          <tbody id="logsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const promptInput = document.getElementById("promptInput");
+    const routeOnlyBtn = document.getElementById("routeOnlyBtn");
+    const sendBtn = document.getElementById("sendBtn");
+    const imageInput = document.getElementById("imageInput");
+    const imageLabel = document.getElementById("imageLabel");
+    const clearImageBtn = document.getElementById("clearImageBtn");
+    const streamToggle = document.getElementById("streamToggle");
+    const sessionInput = document.getElementById("sessionInput");
+    const responseBox = document.getElementById("responseBox");
+    const metaTags = document.getElementById("metaTags");
+    const scoresContainer = document.getElementById("scoresContainer");
+    const healthBadge = document.getElementById("healthBadge");
+    const routesList = document.getElementById("routesList");
+    const modelsList = document.getElementById("modelsList");
+    const logsBody = document.getElementById("logsBody");
+    const summaryLine = document.getElementById("summaryLine");
+
+    let attachedImageDataUrl = null;
+
+    imageInput.onchange = () => {
+      const file = imageInput.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        attachedImageDataUrl = reader.result;
+        imageLabel.textContent = `Image: ${file.name.slice(0, 18)}`;
+        clearImageBtn.style.display = "inline-block";
+      };
+      reader.readAsDataURL(file);
+    };
+
+    clearImageBtn.onclick = () => {
+      attachedImageDataUrl = null;
+      imageInput.value = "";
+      imageLabel.textContent = "Attach Image";
+      clearImageBtn.style.display = "none";
+    };
+
+    function buildMessages(prompt) {
+      if (attachedImageDataUrl) {
+        return [{
+          role: "user",
+          content: [
+            { type: "text", text: prompt || "Describe this image." },
+            { type: "image_url", image_url: { url: attachedImageDataUrl } }
+          ]
+        }];
+      }
+      return [{ role: "user", content: prompt }];
+    }
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        if (data.ollama_connected) {
+          healthBadge.textContent = `Ollama Connected (${data.available_models.length} models)`;
+          healthBadge.className = "badge ok";
+        } else {
+          healthBadge.textContent = "Ollama Offline";
+          healthBadge.className = "badge";
+        }
+        routesList.innerHTML = data.configured_routes
+          ? Object.entries(data.configured_routes)
+              .map(([tier, model]) => `<div style="margin:3px 0;"><code>${tier}</code> &rarr; <strong>${model}</strong></div>`)
+              .join("")
+          : "No routes configured.";
+        modelsList.innerHTML = data.available_models.length
+          ? data.available_models.map(m => `<span class="badge" style="margin:2px; display:inline-block;">${m}</span>`).join(" ")
+          : "No models found in Ollama.";
+      } catch (e) {
+        healthBadge.textContent = "Health Check Failed";
+      }
+    }
+
+    function renderScores(scores, selectedRoute) {
+      if (!scores || !Object.keys(scores).length) return;
+      scoresContainer.innerHTML = Object.entries(scores)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, val]) => {
+          const pct = Math.max(0, Math.min(100, Math.round(val * 100)));
+          const highlight = name === selectedRoute ? "var(--green)" : "var(--accent)";
+          return `
+            <div class="score-bar">
+              <div class="score-label">
+                <span><strong>${name}</strong></span>
+                <span>${val.toFixed(3)}</span>
+              </div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${pct}%; background:${highlight};"></div></div>
+            </div>`;
+        }).join("");
+    }
+
+    async function loadStats() {
+      const res = await fetch("/api/stats");
+      const data = await res.json();
+      const s = data.summary;
+      summaryLine.textContent = `Requests: ${s.total_requests} | Cache hits: ${s.cache_hits} | Fallbacks: ${s.fallbacks} | Avg route: ${s.avg_routing_ms} ms | Avg total: ${s.avg_total_ms} ms`;
+      logsBody.innerHTML = data.recent.map(r => `
+        <tr>
+          <td>${r.prompt_preview}</td>
+          <td><code>${r.selected_route}</code></td>
+          <td><code>${r.selected_model}</code></td>
+          <td>${r.routing_reason}</td>
+          <td>${r.routing_latency_ms}</td>
+          <td>${r.total_latency_ms}</td>
+          <td>${r.cache_hit ? "HIT" : "-"}</td>
+        </tr>`).join("");
+    }
+
+    routeOnlyBtn.onclick = async () => {
+      const prompt = promptInput.value.trim();
+      if (!prompt && !attachedImageDataUrl) return;
+      const res = await fetch("/route", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: buildMessages(prompt) })
+      });
+      const data = await res.json();
+      metaTags.innerHTML = `
+        <span class="badge ok">Route: ${data.selected_route}</span>
+        <span class="badge ok">Model: ${data.selected_model}</span>
+        <span class="badge">${data.routing_reason}</span>
+        <span class="badge">${data.routing_latency_ms} ms</span>`;
+      renderScores(data.similarity_scores, data.selected_route);
+      responseBox.textContent = JSON.stringify(data, null, 2);
+    };
+
+    sendBtn.onclick = async () => {
+      const prompt = promptInput.value.trim();
+      if (!prompt && !attachedImageDataUrl) return;
+      const useStream = streamToggle.checked;
+      const sessionId = sessionInput.value.trim();
+      const messages = buildMessages(prompt);
+      sendBtn.disabled = true;
+      responseBox.textContent = "Routing & waiting for Ollama (first load of a model may take a few seconds)...";
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (sessionId) headers["x-session-id"] = sessionId;
+
+        const res = await fetch("/v1/chat/completions", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            model: "auto",
+            messages,
+            stream: useStream
+          })
+        });
+        const routedModel = res.headers.get("x-routed-model");
+        const routedTier = res.headers.get("x-routed-tier");
+        const reason = res.headers.get("x-routing-reason");
+        const routeMs = res.headers.get("x-routing-latency-ms");
+        const cacheHit = res.headers.get("x-cache-hit");
+        const scoresHeader = res.headers.get("x-similarity-scores");
+        if (scoresHeader) {
+          try {
+            renderScores(JSON.parse(scoresHeader), routedTier);
+          } catch {}
+        }
+        metaTags.innerHTML = `
+          <span class="badge ok">Route: ${routedTier}</span>
+          <span class="badge ok">Model: ${routedModel}</span>
+          <span class="badge">${reason}</span>
+          <span class="badge">Route: ${routeMs} ms</span>
+          <span class="badge">Cache: ${cacheHit}</span>`;
+
+        if (!res.ok) {
+          responseBox.textContent = `Error: ${await res.text()}`;
+        } else if (useStream && res.body) {
+          responseBox.textContent = "";
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() || "";
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
+              const payload = trimmed.slice(5).trim();
+              if (payload === "[DONE]") continue;
+              try {
+                const parsed = JSON.parse(payload);
+                const delta = parsed.choices?.[0]?.delta?.content;
+                if (delta) responseBox.textContent += delta;
+              } catch {}
+            }
+          }
+        } else {
+          const data = await res.json();
+          responseBox.textContent = data.choices?.[0]?.message?.content || JSON.stringify(data, null, 2);
+        }
+        await loadStats();
+      } finally {
+        sendBtn.disabled = false;
+      }
+    };
+
+    document.getElementById("clearCacheBtn").onclick = async () => {
+      await fetch("/api/cache/clear", { method: "POST" });
+      await loadStats();
+    };
+    document.getElementById("refreshStatsBtn").onclick = loadStats;
+    loadHealth();
+    loadStats();
+  </script>
+</body>
+</html>

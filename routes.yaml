@@ -1,0 +1,100 @@
+ollama:
+  base_url: "http://127.0.0.1:11434"
+  timeout_seconds: 120.0
+  # How long (seconds) a failed model is marked unhealthy before retrying
+  unhealthy_cooldown_seconds: 60
+  # Keep active models loaded in RAM to avoid repeated cold-load delays (e.g. "30m", "1h")
+  keep_alive: "30m"
+  # Pre-warm the default fast model in the background on startup
+  warmup_default_model: true
+
+routing:
+  embedding_model: "all-MiniLM-L6-v2"
+  # Minimum cosine similarity to accept a specialized route; otherwise use default_route
+  confidence_threshold: 0.22
+  default_route: "fast_tier"
+  # Semantic cache settings
+  cache_enabled: true
+  cache_similarity_threshold: 0.95
+  cache_max_entries: 500
+  # Session affinity (keeps multi-turn conversations on the same model unless upgraded)
+  session_affinity_enabled: true
+  session_upgrade_margin: 0.15
+
+# Define your local Ollama model tiers and example utterances.
+# Any model pulled in Ollama (`ollama list`) can be used here.
+routes:
+  fast_tier:
+    model: "qwen3:4b"
+    fallback: "qwen2.5-coder:7b"
+    description: "Fast, lightweight model for greetings, quick Q&A, translation, and short summaries"
+    capabilities:
+      vision: false
+      tools: true
+      max_context_tokens: 32768
+    tier_rank: 1
+    estimated_cost_per_1k_tokens: 0.0
+    examples:
+      - "Hi, how are you?"
+      - "Hello, good morning!"
+      - "Summarize this paragraph briefly."
+      - "Translate this sentence to Hindi."
+      - "What is the capital of France?"
+      - "Give me a quick one-line definition of HTTP."
+      - "Rewrite this email to sound polite."
+      - "List 5 healthy breakfast ideas."
+
+  coding_tier:
+    model: "qwen2.5-coder:7b"
+    fallback: "qwen3:4b"
+    description: "Strong coding and architecture model for writing, debugging, and refactoring code"
+    capabilities:
+      vision: false
+      tools: true
+      max_context_tokens: 32768
+    tier_rank: 2
+    estimated_cost_per_1k_tokens: 0.0
+    examples:
+      - "Write a Python script to parse JSON and export to CSV."
+      - "Fix this TypeScript async/await race condition bug."
+      - "Design a REST API schema for an e-commerce application."
+      - "Optimize this SQL query with proper indexes."
+      - "Refactor this React component using custom hooks."
+      - "Write unit tests with pytest for this FastAPI endpoint."
+      - "Explain why this Docker build is failing and how to fix it."
+      - "Implement a binary search tree in Rust."
+
+  reasoning_tier:
+    model: "deepseek-r1:8b"
+    fallback: "qwen3:4b"
+    description: "Deep reasoning model for math proofs, complex analysis, and multi-step logic"
+    capabilities:
+      vision: false
+      tools: true
+      max_context_tokens: 32768
+    tier_rank: 3
+    estimated_cost_per_1k_tokens: 0.0
+    examples:
+      - "Prove why the square root of 2 is irrational."
+      - "Compare microservices vs monolith tradeoffs for high throughput systems."
+      - "Solve this multi-step probability puzzle step by step."
+      - "Analyze the time and space complexity of this dynamic programming algorithm."
+      - "Evaluate the security risks and mitigations of OAuth2 PKCE vs implicit flow."
+      - "Design a distributed rate limiter that works across multiple regions."
+      - "Reason through the edge cases of this concurrency protocol."
+
+  vision_tier:
+    model: "minicpm-v:latest"
+    fallback: "qwen3:4b"
+    description: "Multimodal vision model for analyzing screenshots, diagrams, and images"
+    capabilities:
+      vision: true
+      vision_only: true
+      tools: false
+      max_context_tokens: 8192
+    tier_rank: 2
+    estimated_cost_per_1k_tokens: 0.0
+    examples:
+      - "Describe what is in this image."
+      - "Read the text from this screenshot."
+      - "Explain this architecture diagram."
